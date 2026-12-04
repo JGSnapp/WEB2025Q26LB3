@@ -2,11 +2,19 @@ const SIZE = 4;
 
 const boardEl = document.getElementById("game-board");
 const scoreEl = document.getElementById("score");
+const overlayEl = document.getElementById("game-over-overlay");
+const overlayMessageEl = document.getElementById("game-over-message");
+const scoreFormEl = document.getElementById("score-form");
+const playerNameEl = document.getElementById("player-name");
+const mobileControlsEl = document.getElementById("mobile-controls");
+const restartBtn = document.getElementById("restart-btn");
+const overlayRestartBtn = document.getElementById("overlay-restart-btn");
 
 /** @type {number[][]} */
 let grid = [];
 let score = 0;
 let moveLocked = false;
+let isGameOver = false;
 
 function createEmptyGrid() {
   return Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
@@ -222,8 +230,43 @@ const movers = {
   down: moveDown,
 };
 
+/** Есть ли хотя бы один возможный ход */
+function hasAvailableMoves() {
+  if (getEmptyCells().length > 0) return true;
+
+  for (let r = 0; r < SIZE; r += 1) {
+    for (let c = 0; c < SIZE; c += 1) {
+      const value = grid[r][c];
+      if (c + 1 < SIZE && grid[r][c + 1] === value) return true;
+      if (r + 1 < SIZE && grid[r + 1][c] === value) return true;
+    }
+  }
+
+  return false;
+}
+
+function resetOverlay() {
+  overlayMessageEl.textContent = "Игра окончена";
+  scoreFormEl.hidden = false;
+  playerNameEl.value = "";
+}
+
+function showGameOver() {
+  isGameOver = true;
+  moveLocked = true;
+  resetOverlay();
+  overlayEl.hidden = false;
+  mobileControlsEl.hidden = true;
+}
+
+function hideGameOver() {
+  overlayEl.hidden = true;
+  mobileControlsEl.hidden = false;
+  resetOverlay();
+}
+
 function handleMove(direction) {
-  if (moveLocked) return;
+  if (moveLocked || isGameOver) return;
 
   const mover = movers[direction];
   if (!mover) return;
@@ -232,15 +275,20 @@ function handleMove(direction) {
   if (!moved) return;
 
   score += gained;
-  // После хода: 1–2 новые плитки на свободных клетках
   spawnTiles(1, 2);
   render();
+
+  if (!hasAvailableMoves()) {
+    showGameOver();
+  }
 }
 
 function initGame() {
+  hideGameOver();
   buildBoard();
   grid = createEmptyGrid();
   score = 0;
+  isGameOver = false;
   moveLocked = false;
   spawnTiles(1, 3);
   render();
@@ -265,6 +313,28 @@ document.querySelectorAll(".control-btn").forEach((button) => {
     const direction = button.dataset.direction;
     if (direction) handleMove(direction);
   });
+});
+
+restartBtn.addEventListener("click", () => {
+  initGame();
+});
+
+overlayRestartBtn.addEventListener("click", () => {
+  initGame();
+});
+
+scoreFormEl.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const name = playerNameEl.value.trim();
+  if (!name) {
+    playerNameEl.focus();
+    return;
+  }
+
+  // Сохранение в localStorage — на этапе лидерборда
+  scoreFormEl.hidden = true;
+  overlayMessageEl.textContent = "Ваш рекорд сохранён";
 });
 
 initGame();
