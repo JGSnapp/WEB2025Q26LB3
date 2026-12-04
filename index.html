@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2048</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <img class="logo" src="logo.png" alt="2048">
+      <p class="tagline">Соединяй плитки и набери 2048</p>
+    </header>
+
+    <main class="game">
+      <section class="toolbar" aria-label="Счёт и действия">
+        <div class="score-block">
+          <span class="score-label">Счёт</span>
+          <span class="score-value" id="score">0</span>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn btn-action" id="undo-btn">
+            <span class="btn-icon" aria-hidden="true">↩</span>
+            <span class="btn-text">Отмена</span>
+          </button>
+          <button type="button" class="btn btn-action" id="restart-btn">
+            <span class="btn-icon" aria-hidden="true">↻</span>
+            <span class="btn-text">Заново</span>
+          </button>
+          <button type="button" class="btn btn-action" id="leaderboard-btn">
+            <span class="btn-icon" aria-hidden="true">★</span>
+            <span class="btn-text">Рекорды</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="board-wrap">
+        <div class="board" id="game-board" aria-label="Игровое поле">
+          <!-- Сетка будет генерироваться динамически на следующих этапах -->
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+          <div class="cell"></div>
+        </div>
+
+        <!-- Оверлей окончания игры -->
+        <div class="overlay" id="game-over-overlay" hidden>
+          <div class="overlay-card">
+            <p class="overlay-message" id="game-over-message">Игра окончена</p>
+            <form class="score-form" id="score-form">
+              <label class="sr-only" for="player-name">Имя</label>
+              <input
+                type="text"
+                id="player-name"
+                name="player-name"
+                placeholder="Ваше имя"
+                maxlength="20"
+                autocomplete="nickname"
+              >
+              <button type="submit" class="btn" id="save-score-btn">Сохранить результат</button>
+            </form>
+            <button type="button" class="btn btn-secondary" id="overlay-restart-btn" title="Начать заново">
+              ↻ Начать заново
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Мобильное управление: видимо только на малых экранах во время игры -->
+      <nav class="mobile-controls" id="mobile-controls" aria-label="Управление">
+        <button type="button" class="btn control-btn" data-direction="up" aria-label="Вверх">▲</button>
+        <div class="control-row">
+          <button type="button" class="btn control-btn" data-direction="left" aria-label="Влево">◀</button>
+          <button type="button" class="btn control-btn" data-direction="down" aria-label="Вниз">▼</button>
+          <button type="button" class="btn control-btn" data-direction="right" aria-label="Вправо">▶</button>
+        </div>
+      </nav>
+    </main>
+
+    <!-- Лидерборд -->
+    <section class="leaderboard" id="leaderboard" hidden aria-labelledby="leaderboard-title">
+      <div class="leaderboard-panel">
+        <div class="leaderboard-header">
+          <h2 id="leaderboard-title">Таблица рекордов</h2>
+          <button type="button" class="btn btn-secondary" id="close-leaderboard-btn">Закрыть</button>
+        </div>
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th>Имя</th>
+              <th>Очки</th>
+              <th>Дата</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body">
+            <tr>
+              <td colspan="3" class="leaderboard-empty">Пока нет рекордов</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
