@@ -1,4 +1,7 @@
 const SIZE = 4;
+const STORAGE_KEY = "game2048-state";
+const LEADERBOARD_KEY = "game2048-leaderboard";
+const LEADERBOARD_LIMIT = 10;
 
 const boardEl = document.getElementById("game-board");
 const scoreEl = document.getElementById("score");
@@ -9,15 +12,34 @@ const playerNameEl = document.getElementById("player-name");
 const mobileControlsEl = document.getElementById("mobile-controls");
 const restartBtn = document.getElementById("restart-btn");
 const overlayRestartBtn = document.getElementById("overlay-restart-btn");
+const undoBtn = document.getElementById("undo-btn");
+const leaderboardEl = document.getElementById("leaderboard");
+const leaderboardBodyEl = document.getElementById("leaderboard-body");
+const leaderboardBtn = document.getElementById("leaderboard-btn");
+const closeLeaderboardBtn = document.getElementById("close-leaderboard-btn");
 
 /** @type {number[][]} */
 let grid = [];
 let score = 0;
 let moveLocked = false;
 let isGameOver = false;
+let scoreSaved = false;
+/** @type {{ grid: number[][], score: number } | null} */
+let previousState = null;
 
 function createEmptyGrid() {
   return Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
+}
+
+function cloneGrid(source) {
+  return source.map((row) => row.slice());
+}
+
+function snapshotState() {
+  return {
+    grid: cloneGrid(grid),
+    score,
+  };
 }
 
 function buildBoard() {
@@ -96,6 +118,143 @@ function render() {
   }
 
   scoreEl.textContent = String(score);
+}
+
+function saveGame() {
+  const data = {
+    grid,
+    score,
+    isGameOver,
+    scoreSaved,
+    previousState,
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data.grid) || data.grid.length !== SIZE) return false;
+    if (!data.grid.every((row) => Array.isArray(row) && row.length === SIZE)) {
+      return false;
+    }
+
+    grid = cloneGrid(data.grid);
+    score = Number(data.score) || 0;
+    isGameOver = Boolean(data.isGameOver);
+    scoreSaved = Boolean(data.scoreSaved);
+    previousState = data.previousState
+      ? {
+          grid: cloneGrid(data.previousState.grid),
+          score: Number(data.previousState.score) || 0,
+        }
+      : null;
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadLeaderboard() {
+  try {
+    const raw = localStorage.getItem(LEADERBOARD_KEY);
+    if (!raw) return [];
+
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+
+    return data
+      .filter(
+        (entry) =>
+          entry &&
+          typeof entry.name === "string" &&
+          Number.isFinite(Number(entry.score))
+      )
+      .map((entry) => ({
+        name: entry.name,
+        score: Number(entry.score),
+        date: entry.date || "",
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveLeaderboard(entries) {
+  localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(entries));
+}
+
+function formatRecordDate(date = new Date()) {
+  return date.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function addLeaderboardRecord(name, recordScore) {
+  const entries = loadLeaderboard();
+  entries.push({
+    name,
+    score: recordScore,
+    date: formatRecordDate(),
+  });
+
+  entries.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "ru"));
+  const top = entries.slice(0, LEADERBOARD_LIMIT);
+  saveLeaderboard(top);
+  return top;
+}
+
+function renderLeaderboard() {
+  const entries = loadLeaderboard();
+  leaderboardBodyEl.innerHTML = "";
+
+  if (entries.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 3;
+    cell.className = "leaderboard-empty";
+    cell.textContent = "Пока нет рекордов";
+    row.appendChild(cell);
+    leaderboardBodyEl.appendChild(row);
+    return;
+  }
+
+  entries.forEach((entry) => {
+    const row = document.createElement("tr");
+
+    const nameCell = document.createElement("td");
+    nameCell.textContent = entry.name;
+
+    const scoreCell = document.createElement("td");
+    scoreCell.textContent = String(entry.score);
+
+    const dateCell = document.createElement("td");
+    dateCell.textContent = entry.date;
+
+    row.append(nameCell, scoreCell, dateCell);
+    leaderboardBodyEl.appendChild(row);
+  });
+}
+
+function openLeaderboard() {
+  renderLeaderboard();
+  leaderboardEl.hidden = false;
+  mobileControlsEl.hidden = true;
+}
+
+function closeLeaderboard() {
+  leaderboardEl.hidden = true;
+  if (!isGameOver) {
+    mobileControlsEl.hidden = false;
+  }
 }
 
 function linesEqual(a, b) {
@@ -246,17 +405,24 @@ function hasAvailableMoves() {
 }
 
 function resetOverlay() {
-  overlayMessageEl.textContent = "Игра окончена";
-  scoreFormEl.hidden = false;
+  if (scoreSaved) {
+    overlayMessageEl.textContent = "Ваш рекорд сохранён";
+    scoreFormEl.hidden = true;
+  } else {
+    overlayMessageEl.textContent = "Игра окончена";
+    scoreFormEl.hidden = false;
+  }
   playerNameEl.value = "";
 }
 
 function showGameOver() {
   isGameOver = true;
   moveLocked = true;
+  scoreSaved = false;
   resetOverlay();
   overlayEl.hidden = false;
   mobileControlsEl.hidden = true;
+  saveGame();
 }
 
 function hideGameOver() {
@@ -271,27 +437,67 @@ function handleMove(direction) {
   const mover = movers[direction];
   if (!mover) return;
 
+  const before = snapshotState();
   const { moved, gained } = mover();
   if (!moved) return;
 
+  previousState = before;
   score += gained;
   spawnTiles(1, 2);
   render();
+  saveGame();
 
   if (!hasAvailableMoves()) {
     showGameOver();
   }
 }
 
+/** Отмена одного последнего хода. После окончания игры недоступна. */
+function undoMove() {
+  if (isGameOver || !previousState) return;
+
+  grid = cloneGrid(previousState.grid);
+  score = previousState.score;
+  previousState = null;
+  moveLocked = false;
+  render();
+  saveGame();
+}
+
 function initGame() {
+  closeLeaderboard();
   hideGameOver();
   buildBoard();
   grid = createEmptyGrid();
   score = 0;
   isGameOver = false;
+  scoreSaved = false;
   moveLocked = false;
+  previousState = null;
   spawnTiles(1, 3);
   render();
+  saveGame();
+}
+
+function startApp() {
+  buildBoard();
+
+  if (loadGame()) {
+    render();
+
+    if (isGameOver) {
+      moveLocked = true;
+      overlayEl.hidden = false;
+      mobileControlsEl.hidden = true;
+      resetOverlay();
+    } else {
+      moveLocked = false;
+      hideGameOver();
+    }
+    return;
+  }
+
+  initGame();
 }
 
 const keyToDirection = {
@@ -323,6 +529,10 @@ overlayRestartBtn.addEventListener("click", () => {
   initGame();
 });
 
+undoBtn.addEventListener("click", () => {
+  undoMove();
+});
+
 scoreFormEl.addEventListener("submit", (event) => {
   event.preventDefault();
 
@@ -332,9 +542,27 @@ scoreFormEl.addEventListener("submit", (event) => {
     return;
   }
 
-  // Сохранение в localStorage — на этапе лидерборда
+  if (scoreSaved) return;
+
+  addLeaderboardRecord(name, score);
+  scoreSaved = true;
   scoreFormEl.hidden = true;
   overlayMessageEl.textContent = "Ваш рекорд сохранён";
+  saveGame();
 });
 
-initGame();
+leaderboardBtn.addEventListener("click", () => {
+  openLeaderboard();
+});
+
+closeLeaderboardBtn.addEventListener("click", () => {
+  closeLeaderboard();
+});
+
+leaderboardEl.addEventListener("click", (event) => {
+  if (event.target === leaderboardEl) {
+    closeLeaderboard();
+  }
+});
+
+startApp();
