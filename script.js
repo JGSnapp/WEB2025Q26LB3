@@ -6,6 +6,7 @@ const scoreEl = document.getElementById("score");
 /** @type {number[][]} */
 let grid = [];
 let score = 0;
+let moveLocked = false;
 
 function createEmptyGrid() {
   return Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
@@ -89,13 +90,181 @@ function render() {
   scoreEl.textContent = String(score);
 }
 
+function linesEqual(a, b) {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+/**
+ * Сдвиг и слияние влево по правилам ТЗ:
+ * [4,4,4,4] -> [16,0,0,0] (+8,+8,+16)
+ * [2,2,2,2] -> [8,0,0,0] (+4,+4,+8)
+ * Пары сливаются каскадом в одном ходе.
+ */
+function mergeLine(line) {
+  let tiles = line.filter((value) => value !== 0);
+  let scoreGain = 0;
+  let merged = true;
+
+  while (merged) {
+    merged = false;
+    const next = [];
+    let i = 0;
+
+    while (i < tiles.length) {
+      if (i + 1 < tiles.length && tiles[i] === tiles[i + 1]) {
+        const value = tiles[i] * 2;
+        next.push(value);
+        scoreGain += value;
+        merged = true;
+        i += 2;
+      } else {
+        next.push(tiles[i]);
+        i += 1;
+      }
+    }
+
+    tiles = next;
+  }
+
+  while (tiles.length < SIZE) {
+    tiles.push(0);
+  }
+
+  return { line: tiles, scoreGain };
+}
+
+function getRow(rowIndex) {
+  return grid[rowIndex].slice();
+}
+
+function setRow(rowIndex, line) {
+  grid[rowIndex] = line.slice();
+}
+
+function getColumn(colIndex) {
+  return grid.map((row) => row[colIndex]);
+}
+
+function setColumn(colIndex, line) {
+  for (let r = 0; r < SIZE; r += 1) {
+    grid[r][colIndex] = line[r];
+  }
+}
+
+function moveLeft() {
+  let moved = false;
+  let gained = 0;
+
+  for (let r = 0; r < SIZE; r += 1) {
+    const before = getRow(r);
+    const { line, scoreGain } = mergeLine(before);
+    if (!linesEqual(before, line)) moved = true;
+    setRow(r, line);
+    gained += scoreGain;
+  }
+
+  return { moved, gained };
+}
+
+function moveRight() {
+  let moved = false;
+  let gained = 0;
+
+  for (let r = 0; r < SIZE; r += 1) {
+    const before = getRow(r);
+    const reversed = before.slice().reverse();
+    const { line, scoreGain } = mergeLine(reversed);
+    const result = line.slice().reverse();
+    if (!linesEqual(before, result)) moved = true;
+    setRow(r, result);
+    gained += scoreGain;
+  }
+
+  return { moved, gained };
+}
+
+function moveUp() {
+  let moved = false;
+  let gained = 0;
+
+  for (let c = 0; c < SIZE; c += 1) {
+    const before = getColumn(c);
+    const { line, scoreGain } = mergeLine(before);
+    if (!linesEqual(before, line)) moved = true;
+    setColumn(c, line);
+    gained += scoreGain;
+  }
+
+  return { moved, gained };
+}
+
+function moveDown() {
+  let moved = false;
+  let gained = 0;
+
+  for (let c = 0; c < SIZE; c += 1) {
+    const before = getColumn(c);
+    const reversed = before.slice().reverse();
+    const { line, scoreGain } = mergeLine(reversed);
+    const result = line.slice().reverse();
+    if (!linesEqual(before, result)) moved = true;
+    setColumn(c, result);
+    gained += scoreGain;
+  }
+
+  return { moved, gained };
+}
+
+const movers = {
+  left: moveLeft,
+  right: moveRight,
+  up: moveUp,
+  down: moveDown,
+};
+
+function handleMove(direction) {
+  if (moveLocked) return;
+
+  const mover = movers[direction];
+  if (!mover) return;
+
+  const { moved, gained } = mover();
+  if (!moved) return;
+
+  score += gained;
+  // После хода: 1–2 новые плитки на свободных клетках
+  spawnTiles(1, 2);
+  render();
+}
+
 function initGame() {
   buildBoard();
   grid = createEmptyGrid();
   score = 0;
-  // По ТЗ: в начале 1–3 случайных тайла со значением 2 или 4
+  moveLocked = false;
   spawnTiles(1, 3);
   render();
 }
+
+const keyToDirection = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+};
+
+document.addEventListener("keydown", (event) => {
+  const direction = keyToDirection[event.key];
+  if (!direction) return;
+  event.preventDefault();
+  handleMove(direction);
+});
+
+document.querySelectorAll(".control-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    const direction = button.dataset.direction;
+    if (direction) handleMove(direction);
+  });
+});
 
 initGame();
