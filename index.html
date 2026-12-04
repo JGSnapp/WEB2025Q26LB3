@@ -16,8 +16,8 @@
     <main class="game">
       <section class="toolbar" aria-label="Счёт и действия">
         <div class="score-block">
-          <span class="score-label">Счёт</span>
-          <span class="score-value" id="score">0</span>
+          <span class="score-label">Баллы:</span>
+          <span class="score-value" id="score">123</span>
         </div>
 
         <div class="actions">
@@ -38,7 +38,6 @@
 
       <div class="board-wrap">
         <div class="board" id="game-board" aria-label="Игровое поле">
-          <!-- Сетка будет генерироваться динамически на следующих этапах -->
           <div class="cell"></div>
           <div class="cell"></div>
           <div class="cell"></div>
@@ -55,6 +54,18 @@
           <div class="cell"></div>
           <div class="cell"></div>
           <div class="cell"></div>
+
+          <!-- Статичные плитки для макета; позже заменит JS -->
+          <div class="tiles" id="tiles" aria-hidden="true">
+            <div class="tile tile-2" style="--r: 0; --c: 0">2</div>
+            <div class="tile tile-4" style="--r: 0; --c: 2">4</div>
+            <div class="tile tile-8" style="--r: 1; --c: 1">8</div>
+            <div class="tile tile-16" style="--r: 1; --c: 3">16</div>
+            <div class="tile tile-32" style="--r: 2; --c: 0">32</div>
+            <div class="tile tile-64" style="--r: 2; --c: 2">64</div>
+            <div class="tile tile-128" style="--r: 3; --c: 1">128</div>
+            <div class="tile tile-256" style="--r: 3; --c: 3">256</div>
+          </div>
         </div>
 
         <!-- Оверлей окончания игры -->
