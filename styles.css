@@ -184,6 +184,7 @@ body {
   width: var(--board-size);
   height: var(--board-size);
   flex-shrink: 0;
+  isolation: isolate;
 }
 
 .board {
@@ -229,6 +230,47 @@ body {
   color: #1a1220;
   container-type: inline-size;
   user-select: none;
+  z-index: 1;
+  will-change: transform;
+}
+
+.tile-appear {
+  animation: tile-appear 160ms ease;
+}
+
+.tile-merge {
+  z-index: 2;
+  animation: tile-merge 180ms ease;
+}
+
+@keyframes tile-appear {
+  from {
+    transform: scale(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes tile-merge {
+  0% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-appear,
+  .tile-merge {
+    animation: none;
+  }
 }
 
 .tile-2 { background: #ff7eb3; }
@@ -248,11 +290,12 @@ body {
 .overlay {
   position: absolute;
   inset: 0;
+  z-index: 50;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(8, 8, 14, 0.78);
+  background: rgba(8, 8, 14, 0.84);
   border-radius: 16px;
   backdrop-filter: blur(2px);
 }

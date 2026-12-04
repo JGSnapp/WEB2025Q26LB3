@@ -2,6 +2,8 @@ const SIZE = 4;
 const STORAGE_KEY = "game2048-state";
 const LEADERBOARD_KEY = "game2048-leaderboard";
 const LEADERBOARD_LIMIT = 10;
+const MOVE_MS = 160;
+const POP_MS = 180;
 
 const boardEl = document.getElementById("game-board");
 const scoreEl = document.getElementById("score");
@@ -42,6 +44,10 @@ function snapshotState() {
   };
 }
 
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function buildBoard() {
   boardEl.innerHTML = "";
 
@@ -75,23 +81,26 @@ function randomTileValue() {
   return Math.random() < 0.9 ? 2 : 4;
 }
 
-/** Добавляет от minCount до maxCount плиток на случайные пустые клетки */
+/** Добавляет плитки и возвращает их координаты */
 function spawnTiles(minCount, maxCount) {
   const empty = getEmptyCells();
-  if (empty.length === 0) return 0;
+  if (empty.length === 0) return [];
 
   const maxPossible = Math.min(maxCount, empty.length);
   const minPossible = Math.min(minCount, maxPossible);
   const count =
     minPossible + Math.floor(Math.random() * (maxPossible - minPossible + 1));
 
+  const spawned = [];
+
   for (let i = 0; i < count; i += 1) {
     const index = Math.floor(Math.random() * empty.length);
     const { r, c } = empty.splice(index, 1)[0];
     grid[r][c] = randomTileValue();
+    spawned.push({ r, c });
   }
 
-  return count;
+  return spawned;
 }
 
 function tileClass(value) {
@@ -99,7 +108,29 @@ function tileClass(value) {
   return "tile-super";
 }
 
-function render() {
+function cellKey(r, c) {
+  return `${r}-${c}`;
+}
+
+function createTileElement(value, r, c, extraClass = "") {
+  const tile = document.createElement("div");
+  tile.className = `tile ${tileClass(value)}${extraClass ? ` ${extraClass}` : ""}`;
+  tile.style.setProperty("--r", String(r));
+  tile.style.setProperty("--c", String(c));
+  tile.textContent = String(value);
+  return tile;
+}
+
+/**
+ * @param {{ appearCells?: { r: number, c: number }[], mergeCells?: Set<string> | string[] }} [options]
+ */
+function render(options = {}) {
+  const appearCells = options.appearCells || [];
+  const mergeCells = options.mergeCells || [];
+  const appearSet = new Set(appearCells.map(({ r, c }) => cellKey(r, c)));
+  const mergeSet =
+    mergeCells instanceof Set ? mergeCells : new Set(mergeCells);
+
   const tilesEl = document.getElementById("tiles");
   tilesEl.innerHTML = "";
 
@@ -108,16 +139,167 @@ function render() {
       const value = grid[r][c];
       if (value === 0) continue;
 
-      const tile = document.createElement("div");
-      tile.className = `tile ${tileClass(value)}`;
-      tile.style.setProperty("--r", String(r));
-      tile.style.setProperty("--c", String(c));
-      tile.textContent = String(value);
-      tilesEl.appendChild(tile);
+      const key = cellKey(r, c);
+      let extra = "";
+      if (appearSet.has(key)) extra = "tile-appear";
+      else if (mergeSet.has(key)) extra = "tile-merge";
+
+      tilesEl.appendChild(createTileElement(value, r, c, extra));
     }
   }
 
   scoreEl.textContent = String(score);
+}
+
+function getTileStep() {
+  const tilesEl = document.getElementById("tiles");
+  const styles = getComputedStyle(tilesEl);
+  const gap = parseFloat(styles.gap) || 10;
+  const cell = (tilesEl.clientWidth - gap * (SIZE - 1)) / SIZE;
+  return cell + gap;
+}
+
+/**
+ * Слияние с трассировкой исходных индексов — для анимации.
+ */
+function mergeLineWithTrace(line) {
+  let tiles = [];
+
+  line.forEach((value, index) => {
+    if (value !== 0) {
+      tiles.push({ value, origins: [index], merged: false });
+    }
+  });
+
+  let scoreGain = 0;
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+    const next = [];
+    let i = 0;
+
+    while (i < tiles.length) {
+      if (i + 1 < tiles.length && tiles[i].value === tiles[i + 1].value) {
+        const value = tiles[i].value * 2;
+        scoreGain += value;
+        next.push({
+          value,
+          origins: tiles[i].origins.concat(tiles[i + 1].origins),
+          merged: true,
+        });
+        changed = true;
+        i += 2;
+      } else {
+        next.push(tiles[i]);
+        i += 1;
+      }
+    }
+
+    tiles = next;
+  }
+
+  const result = Array(SIZE).fill(0);
+  tiles.forEach((tile, toIndex) => {
+    result[toIndex] = tile.value;
+  });
+
+  return { line: result, scoreGain, items: tiles };
+}
+
+function mergeLine(line) {
+  const { line: result, scoreGain } = mergeLineWithTrace(line);
+  return { line: result, scoreGain };
+}
+
+/** Движения плиток из исходной сетки в направлении хода */
+function collectMotions(sourceGrid, direction) {
+  const motions = [];
+  const horizontal = direction === "left" || direction === "right";
+  const reverse = direction === "right" || direction === "down";
+
+  for (let fixed = 0; fixed < SIZE; fixed += 1) {
+    const line = [];
+
+    for (let i = 0; i < SIZE; i += 1) {
+      line.push(horizontal ? sourceGrid[fixed][i] : sourceGrid[i][fixed]);
+    }
+
+    const working = reverse ? line.slice().reverse() : line.slice();
+    const { items } = mergeLineWithTrace(working);
+
+    items.forEach((item, toPacked) => {
+      item.origins.forEach((fromPacked) => {
+        const fromIndex = reverse ? SIZE - 1 - fromPacked : fromPacked;
+        const toIndex = reverse ? SIZE - 1 - toPacked : toPacked;
+
+        const fromR = horizontal ? fixed : fromIndex;
+        const fromC = horizontal ? fromIndex : fixed;
+        const toR = horizontal ? fixed : toIndex;
+        const toC = horizontal ? toIndex : fixed;
+
+        motions.push({
+          fromR,
+          fromC,
+          toR,
+          toC,
+          startValue: sourceGrid[fromR][fromC],
+          merged: item.merged,
+        });
+      });
+    });
+  }
+
+  return motions;
+}
+
+function animateTransition(sourceGrid, direction) {
+  if (prefersReducedMotion()) {
+    render();
+    return Promise.resolve(new Set());
+  }
+
+  const motions = collectMotions(sourceGrid, direction);
+  const mergeCells = new Set(
+    motions.filter((m) => m.merged).map((m) => cellKey(m.toR, m.toC))
+  );
+
+  const tilesEl = document.getElementById("tiles");
+  tilesEl.innerHTML = "";
+
+  const step = getTileStep();
+  const animated = [];
+
+  motions.forEach((motion, index) => {
+    const el = createTileElement(
+      motion.startValue,
+      motion.fromR,
+      motion.fromC
+    );
+    el.style.transition = "none";
+    el.style.zIndex = String(10 + index);
+    tilesEl.appendChild(el);
+
+    const dx = (motion.toC - motion.fromC) * step;
+    const dy = (motion.toR - motion.fromR) * step;
+    animated.push({ el, dx, dy });
+  });
+
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        animated.forEach(({ el, dx, dy }) => {
+          el.style.transition = `transform ${MOVE_MS}ms ease`;
+          el.style.transform = `translate(${dx}px, ${dy}px)`;
+        });
+
+        window.setTimeout(() => {
+          render({ mergeCells });
+          window.setTimeout(() => resolve(mergeCells), POP_MS);
+        }, MOVE_MS);
+      });
+    });
+  });
 }
 
 function saveGame() {
@@ -261,45 +443,6 @@ function linesEqual(a, b) {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
-/**
- * Сдвиг и слияние влево по правилам ТЗ:
- * [4,4,4,4] -> [16,0,0,0] (+8,+8,+16)
- * [2,2,2,2] -> [8,0,0,0] (+4,+4,+8)
- * Пары сливаются каскадом в одном ходе.
- */
-function mergeLine(line) {
-  let tiles = line.filter((value) => value !== 0);
-  let scoreGain = 0;
-  let merged = true;
-
-  while (merged) {
-    merged = false;
-    const next = [];
-    let i = 0;
-
-    while (i < tiles.length) {
-      if (i + 1 < tiles.length && tiles[i] === tiles[i + 1]) {
-        const value = tiles[i] * 2;
-        next.push(value);
-        scoreGain += value;
-        merged = true;
-        i += 2;
-      } else {
-        next.push(tiles[i]);
-        i += 1;
-      }
-    }
-
-    tiles = next;
-  }
-
-  while (tiles.length < SIZE) {
-    tiles.push(0);
-  }
-
-  return { line: tiles, scoreGain };
-}
-
 function getRow(rowIndex) {
   return grid[rowIndex].slice();
 }
@@ -389,7 +532,6 @@ const movers = {
   down: moveDown,
 };
 
-/** Есть ли хотя бы один возможный ход */
 function hasAvailableMoves() {
   if (getEmptyCells().length > 0) return true;
 
@@ -431,7 +573,7 @@ function hideGameOver() {
   resetOverlay();
 }
 
-function handleMove(direction) {
+async function handleMove(direction) {
   if (moveLocked || isGameOver) return;
 
   const mover = movers[direction];
@@ -441,20 +583,27 @@ function handleMove(direction) {
   const { moved, gained } = mover();
   if (!moved) return;
 
+  moveLocked = true;
   previousState = before;
   score += gained;
-  spawnTiles(1, 2);
-  render();
+  scoreEl.textContent = String(score);
+
+  await animateTransition(before.grid, direction);
+
+  const spawned = spawnTiles(1, 2);
+  render({ appearCells: spawned });
   saveGame();
 
   if (!hasAvailableMoves()) {
     showGameOver();
+    return;
   }
+
+  moveLocked = false;
 }
 
-/** Отмена одного последнего хода. После окончания игры недоступна. */
 function undoMove() {
-  if (isGameOver || !previousState) return;
+  if (isGameOver || moveLocked || !previousState) return;
 
   grid = cloneGrid(previousState.grid);
   score = previousState.score;
@@ -474,8 +623,8 @@ function initGame() {
   scoreSaved = false;
   moveLocked = false;
   previousState = null;
-  spawnTiles(1, 3);
-  render();
+  const spawned = spawnTiles(1, 3);
+  render({ appearCells: spawned });
   saveGame();
 }
 
